@@ -14,6 +14,9 @@ from minbpe.base import MIN_VOCAB_SIZE, Tokenizer, get_stats, merge
 
 class BasicTokenizer(Tokenizer):
     def __init__(self) -> None:
+        """
+        Initialize a BasicTokenizer instance.
+        """
         super().__init__()
 
     def train(
@@ -23,6 +26,20 @@ class BasicTokenizer(Tokenizer):
         num_merges: int | None = None,
         verbose: bool = False,
     ) -> None:
+        """
+        Train a byte-level Byte Pair Encoding (BPE) vocabulary from the given text and store merges and vocab on the instance.
+        
+        This method encodes `text` as UTF-8 bytes, initializes a byte-level vocabulary (ids 0..255), and performs `num_merges` iterative BPE merges (or `vocab_size - 256` if `num_merges` is None) to create new tokens. After training, `self.merges` maps merged byte pairs to their new token id and `self.vocab` maps every token id to its byte sequence.
+        
+        Parameters:
+            text (str): Input text to train the tokenizer on.
+            vocab_size (int): Desired total vocabulary size (must be >= 256).
+            num_merges (int | None): Number of merge operations to perform. If None, computed as `vocab_size - 256`.
+            verbose (bool): If True, print progress for each merge.
+        
+        Raises:
+            AssertionError: If `vocab_size` < 256 or `num_merges` <= 0.
+        """
         assert vocab_size >= MIN_VOCAB_SIZE, "vocab_size can't be less than 256"
         if num_merges is None:
             num_merges = vocab_size - 256

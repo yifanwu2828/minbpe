@@ -21,9 +21,16 @@ def get_stats(
     ids: list[int], counts: Counter[tuple[int, int]] | None = None
 ) -> Counter[tuple[int, int]]:
     """
-    Given a list of integers, return a dictionary of counts of consecutive pairs
-    Example: [1, 2, 3, 1, 2] -> {(1, 2): 2, (2, 3): 1, (3, 1): 1}
-    Optionally allows to update an existing dictionary of counts
+    Compute frequencies of consecutive integer pairs from a sequence of token IDs.
+    
+    If `counts` is provided, update it in-place by incrementing the frequency for each adjacent pair found in `ids`; otherwise a new Counter is created and returned.
+    
+    Parameters:
+        ids (list[int]): Sequence of integer token IDs to analyze.
+        counts (Counter[tuple[int, int]] | None): Optional Counter to update with pair frequencies.
+    
+    Returns:
+        Counter[tuple[int, int]]: A mapping from each consecutive pair (first, second) to its occurrence count.
     """
     counts = Counter() if counts is None else counts
     for pair in pairwise(ids):  # iterate consecutive elements
@@ -33,9 +40,13 @@ def get_stats(
 
 def merge(ids: list[int], pair: tuple[int, int], idx: int) -> list[int]:
     """
-    In the list of integers (ids), replace all consecutive occurrences
-    of pair with the new integer token idx
+    Merge all occurrences of a consecutive pair of token IDs into a single token ID.
+    
+    Given a list of token IDs, replaces each adjacent occurrence of `pair` (pair[0], pair[1]) with `idx`.
     Example: ids=[1, 2, 3, 1, 2], pair=(1, 2), idx=4 -> [4, 3, 4]
+    
+    Returns:
+        A new list of token IDs with each matched consecutive pair replaced by `idx`.
     """
     newids = []
     i = 0
@@ -81,6 +92,17 @@ class Tokenizer:
 
     def __init__(self) -> None:
         # default: vocab size of 256 (all bytes), no merges, no patterns
+        """
+        Initialize the base Tokenizer with default state.
+        
+        Sets up an empty merge table, an empty tokenization pattern, no special tokens, and builds the initial vocabulary of 256 single-byte tokens.
+        
+        Attributes:
+            merges (dict[tuple[int, int], int]): Mapping from a pair of token IDs to the merged token ID.
+            pattern (str): Tokenization pattern string (empty by default).
+            special_tokens (dict[str, int]): Mapping of special token strings to their token IDs.
+            vocab (dict[int, bytes]): Deterministic vocabulary mapping token IDs to their byte sequences; initially built from the current merges and special_tokens.
+        """
         self.merges: dict[tuple[int, int], int] = {}  # (int, int) -> int
         self.pattern: str = ""  # str
         self.special_tokens: dict[
@@ -90,18 +112,55 @@ class Tokenizer:
 
     def train(self, text: str, vocab_size: int, verbose: bool = False) -> None:
         # Tokenizer can train a vocabulary of size vocab_size from text
+        """
+        Train the tokenizer's vocabulary from the provided text to build a vocabulary of the requested size.
+        
+        Parameters:
+            text (str): Input corpus used to derive token merges and counts.
+            vocab_size (int): Target number of unique token types the tokenizer should produce.
+            verbose (bool): If True, emit progress or training diagnostics; otherwise remain silent.
+        """
         raise NotImplementedError
 
     def encode(self, text: str) -> list[int]:
         # Tokenizer can encode a string into a list of integers
+        """
+        Encode input text into a sequence of token IDs.
+        
+        Returns:
+            list[int]: A list of token IDs representing the input `text`.
+        """
         raise NotImplementedError
 
     def decode(self, ids: list[int]) -> str:
         # Tokenizer can decode a list of integers into a string
+        """
+        Decode a sequence of token IDs back into a Unicode string.
+        
+        Parameters:
+            ids (list[int]): Sequence of token IDs produced by encode().
+        
+        Returns:
+            str: The decoded Unicode string.
+        
+        Raises:
+            NotImplementedError: Subclasses must implement this method.
+        """
         raise NotImplementedError
 
     def _build_vocab(self) -> dict[int, bytes]:
         # vocab is simply and deterministically derived from merges
+        """
+        Construct the tokenizer vocabulary from the current merges and special tokens.
+        
+        Starts with 256 single-byte tokens (IDs 0 through 255). For each entry in
+        self.merges, creates a new token whose bytes are the concatenation of the
+        two child tokens' byte sequences. Then adds any special tokens encoded as
+        UTF-8.
+        
+        Returns:
+            vocab (dict[int, bytes]): Mapping from token ID to its byte sequence.
+        """
         vocab = {idx: bytes([idx]) for idx in range(256)}
         for (p0, p1), idx in self.merges.items():
             vocab[idx] = vocab[p0] + vocab[p1]
@@ -153,7 +212,15 @@ class Tokenizer:
                     f.write(f"[{s}] {idx}\n")
 
     def load(self, model_file: str) -> None:
-        """Inverse of save() but only for the model file"""
+        """
+        Load tokenizer model data from a ".model" file and update the tokenizer's merges, special_tokens, vocab, and pattern.
+        
+        Parameters:
+            model_file (str): Path to a model file produced by save(); must end with ".model" and follow the "minbpe v1" format.
+        
+        Notes:
+            The method reads the file format produced by save(), reconstructs merges (with new token IDs starting at 256), loads special token mappings, stores the pattern, and rebuilds the vocabulary by calling _build_vocab().
+        """
         assert model_file.endswith(".model")
         # read the model file
         merges: dict[tuple[int, int], int] = {}

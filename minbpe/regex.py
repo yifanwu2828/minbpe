@@ -32,9 +32,10 @@ class SpecialTokenMode(StrEnum):
 class RegexTokenizer(Tokenizer):
     def __init__(self, pattern: str | None = None) -> None:
         """
-        - pattern: optional string to override the default (GPT-4 split pattern)
-        - special_tokens: str -> int dictionary of special tokens
-          example: {'<|endoftext|>': 100257}
+        Initialize the tokenizer with an optional split pattern and prepare internal structures used for tokenization.
+        
+        Parameters:
+            pattern (str | None): Optional regex pattern to split text into chunks. If None, the default GPT-4 split pattern is used. The initializer compiles this pattern and creates empty mappings for special tokens.
         """
         super().__init__()
         self.pattern = GPT4_SPLIT_PATTERN if pattern is None else pattern
@@ -43,6 +44,23 @@ class RegexTokenizer(Tokenizer):
         self.inverse_special_tokens: dict[int, str] = {}
 
     def train(self, text: str, vocab_size: int, verbose: bool = False) -> None:
+        """
+        Builds the tokenizer vocabulary by performing iterative byte-pair merges on the provided text.
+        
+        Parameters:
+            text (str): Input text used to learn merge operations and byte sequences.
+            vocab_size (int): Target vocabulary size (must be at least MIN_VOCAB_SIZE). The method will create vocab_size - MIN_VOCAB_SIZE merges.
+            verbose (bool): If True, prints progress information for each merge.
+        
+        Description:
+            Splits the input text using the tokenizer's split pattern, converts chunks to UTF-8 bytes, and repeatedly
+            merges the most frequent consecutive byte pairs to create new tokens until the target vocabulary size is reached.
+            The resulting merge mapping and vocabulary byte sequences are stored on the instance.
+        
+        Side effects:
+            Sets self.merges to a mapping of merged byte-pair tuples to their new token id and self.vocab to a mapping
+            from token id to the token's byte sequence.
+        """
         assert vocab_size >= MIN_VOCAB_SIZE
         num_merges = vocab_size - MIN_VOCAB_SIZE
 
@@ -86,11 +104,32 @@ class RegexTokenizer(Tokenizer):
     def register_special_tokens(self, special_tokens: dict[str, int]) -> None:
         # special_tokens is a dictionary of str -> int
         # example: {"<|endoftext|>": 100257}
+        """
+        Register special tokens and their integer IDs for encoding/decoding.
+        
+        Parameters:
+            special_tokens (dict[str, int]): Mapping from special token string to its token id (e.g. {"<|endoftext|>": 100257}).
+        
+        Details:
+            Stores the provided mapping on the instance and builds an inverse mapping (id -> token string) for lookup during decode/encode operations.
+        """
         self.special_tokens = special_tokens
         self.inverse_special_tokens = {v: k for k, v in special_tokens.items()}
 
     def decode(self, ids: list[int]) -> str:
         # given ids (list of integers), return Python string
+        """
+        Convert a sequence of token IDs back into a UTF-8 string.
+        
+        Parameters:
+            ids (list[int]): Sequence of token IDs to decode. Token IDs may reference learned vocabulary entries or registered special tokens.
+        
+        Returns:
+            str: The decoded text produced by concatenating each token's byte sequence and decoding as UTF-8; invalid byte sequences are replaced.
+        
+        Raises:
+            ValueError: If any token ID is not present in the vocabulary or registered special-token mappings.
+        """
         part_bytes: list[bytes] = []
         for idx in ids:
             if idx in self.vocab:
@@ -106,6 +145,15 @@ class RegexTokenizer(Tokenizer):
     def _encode_chunk(self, text_bytes: bytes) -> list[int]:
         # return the token ids
         # let's begin. first, convert all bytes to integers in range 0..255
+        """
+        Encode a single byte chunk into token ids by repeatedly applying learned merges.
+        
+        Parameters:
+            text_bytes (bytes): Raw byte sequence for one tokenization chunk.
+        
+        Returns:
+            list[int]: Sequence of token ids after applying merges; ids start as byte values (0–255) and may include merged token ids introduced during training.
+        """
         ids = list(text_bytes)
         while len(ids) >= 2:
             # find the pair with the lowest merge index
@@ -123,7 +171,12 @@ class RegexTokenizer(Tokenizer):
         return ids
 
     def encode_ordinary(self, text: str) -> list[int]:
-        """Encoding that ignores any special tokens."""
+        """
+        Encode text into token IDs using the tokenizer's learned merges, treating the input as ordinary text and ignoring special tokens.
+        
+        Returns:
+            ids (list[int]): Token IDs representing the input text encoded with the tokenizer's merges.
+        """
         # split text into chunks of text by categories defined in regex pattern
         text_chunks = regex.findall(self.compiled_pattern, text)
         # all chunks of text are encoded separately, then results are joined
@@ -138,11 +191,23 @@ class RegexTokenizer(Tokenizer):
         self, text: str, allowed_special: str | set[str] = "none_raise"
     ) -> list[int]:
         """
-        Unlike encode_ordinary, this function handles special tokens.
-        allowed_special: can be "all"|"none"|"none_raise" or a custom set of special tokens
-        if none_raise, then an error is raised if any special token is encountered in text
-        this is the default tiktoken behavior right now as well
-        any other behavior is either annoying, or a major footgun
+        Encode text into token IDs while optionally treating registered special tokens as atomic units.
+        
+        Parameters:
+            text (str): Input string to encode.
+            allowed_special (str | set[str]): Controls handling of registered special tokens. May be:
+                - "all": treat all registered special tokens as individual tokens,
+                - "none": ignore special tokens and encode them as ordinary text,
+                - "none_raise": like "none" but assert that no registered special token appears in text (default),
+                - a set of specific special-token strings to treat as special.
+                The function also accepts a SpecialTokenMode enum value corresponding to the above string modes.
+        
+        Returns:
+            list[int]: The sequence of token IDs representing the encoded input. Special tokens present in the active set are encoded as their registered IDs; all other text is encoded via the ordinary byte-pair merges.
+        
+        Raises:
+            AssertionError: if `allowed_special` is "none_raise" (or the corresponding enum) and any registered special token appears in `text`.
+            ValueError: if `allowed_special` has an unrecognized type or value.
         """
         # decode the user desire w.r.t. handling of special tokens
         special = None

@@ -19,6 +19,17 @@ test_strings = [
 def unpack(text: str) -> str:
     # we do this because `pytest -v .` prints the arguments to console, and we don't
     # want to print the entire contents of the file, it creates a mess. So here we go.
+    """
+    Return the given text or, when prefixed with "FILE:", the contents of the referenced file.
+    
+    When `text` starts with "FILE:", the remainder (text[5:]) is treated as a file path relative to this test file's directory and that file's UTF-8 contents are returned. Otherwise the original `text` is returned unchanged.
+    
+    Parameters:
+    	text (str): A string to return directly or a "FILE:relative/path" reference to load.
+    
+    Returns:
+    	str: The original text or the contents of the referenced file.
+    """
     if text.startswith("FILE:"):
         dirname = os.path.dirname(os.path.abspath(__file__))
         taylorswift_file = os.path.join(dirname, text[5:])
@@ -93,24 +104,12 @@ def test_encode_decode_identity(tokenizer_factory, text):
 @pytest.mark.parametrize("tokenizer_factory", [BasicTokenizer, RegexTokenizer])
 def test_wikipedia_example(tokenizer_factory):
     """
-    Quick unit test, following along the Wikipedia example:
-    https://en.wikipedia.org/wiki/Byte_pair_encoding
-
-    According to Wikipedia, running bpe on the input string:
-    "aaabdaaabac"
-
-    for 3 merges will result in string:
-    "XdXac"
-
-    where:
-    X=ZY
-    Y=ab
-    Z=aa
-
-    Keep in mind that for us a=97, b=98, c=99, d=100 (ASCII values)
-    so Z will be 256, Y will be 257, X will be 258.
-
-    So we expect the output list of ids to be [258, 100, 258, 97, 99]
+    Verify BPE training produces the expected token IDs for the Wikipedia example "aaabdaaabac" after 3 merges.
+    
+    Trains a tokenizer on "aaabdaaabac" with 3 merges (vocab base 256 + 3), asserts the resulting token id sequence is [258, 100, 258, 97, 99], and asserts that encoding then decoding returns the original text.
+    
+    Parameters:
+        tokenizer_factory (callable): Factory that returns a tokenizer instance with train, encode, and decode methods.
     """
     tokenizer = tokenizer_factory()
     text = "aaabdaaabac"
@@ -123,6 +122,13 @@ def test_wikipedia_example(tokenizer_factory):
 @pytest.mark.parametrize("special_tokens", [{}, special_tokens])
 def test_save_load(special_tokens):
     # take a bit more complex piece of text and train the tokenizer, chosen at random
+    """
+    Test that a RegexTokenizer can be trained, register special tokens, and preserve encoding/decoding and token IDs across save and load.
+    
+    Trains a RegexTokenizer on a predefined text, registers the provided special tokens, asserts that decoding the encoded text reproduces the original, saves the tokenizer to files named "test_tokenizer_tmp.model" and "test_tokenizer_tmp.vocab", reloads the tokenizer from disk, asserts that decoding and re-encoding produce the same text and token ID sequence, and finally removes the temporary files.
+    Parameters:
+        special_tokens (dict): Mapping of special token strings to numeric IDs to register with the tokenizer before testing.
+    """
     text = llama_text
     # create a Tokenizer and do 64 merges
     tokenizer = RegexTokenizer()
